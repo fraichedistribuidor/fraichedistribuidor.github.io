@@ -326,7 +326,7 @@ let autoplay;
 function startAutoplay() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   clearInterval(autoplay);
-  autoplay = setInterval(() => { if (!document.hidden) goSlide((slideIndex() + 1) % SLIDES.length); }, 5500);
+  autoplay = setInterval(() => { if (!document.hidden) goSlide((slideIndex() + 1) % SLIDES.length); }, 4000);
 }
 
 /* ---------- categorías y filtros ---------- */
@@ -585,7 +585,7 @@ $('#tAgregar').addEventListener('click', () => {
   let p = prodTam(), v = -1;
   if (tModo === 'nuevo' && tSel) { const [id, vi] = tSel.split('|'); p = byId[id]; v = +vi; }
   addToCart(p.id, v, tA.e, `${tA.n} (${tA.g})`, tCant);
-  vuelaAlCarrito(document.querySelector('#tColores .var.on .vimg') || document.querySelector('#tSizes .tsize.on .timg') || $('#tFicha'));
+  vuelaAlCarrito(document.querySelector('#tColores .var.on .vimg') || document.querySelector('#tSizes .tsize.on .timg') || $('#tFicha'), tCant);
   toast(`${p.nombre} · ${tA.n} agregado al carrito`);
   $('#dlgTam').close();
 });
@@ -713,13 +713,21 @@ function renderTarjeta(aviso) {
   $('#tjAviso').hidden = !aviso;
   $('#tjAviso').className = 'tj-aviso' + (aviso && !aviso.ok ? ' mal' : '');
   $('#tjAviso').innerHTML = aviso ? `<b>${esc(aviso.t)}</b><span>${esc(aviso.p)}</span>` : '';
-  $('#tarjetaCard').innerHTML = `<div class="tj-top"><img src="img/logo/logo-96.png" alt="" width="40" height="40"><div><b>Tarjeta de fidelidad</b><small>Distribuidor Independiente Fraiche</small></div></div>
+  const gastado = t.sellos.reduce((a, s) => a + (s.total || 0), 0);
+  $('#tarjetaCard').classList.remove('atras');
+  $('#tarjetaCard').innerHTML = `<div class="tj-frente"><div class="tj-top"><img src="img/logo/logo-96.png" alt="" width="40" height="40"><div><b>Tarjeta de fidelidad</b><small>Distribuidor Independiente Fraiche</small></div></div>
     <div class="tj-sellos">${Array.from({ length: META }, (_, i) => {
       const lleno = i < n, premio = i === META - 1;
       return `<span class="tj-s${lleno ? ' lleno' : ''}${premio ? ' premio' : ''}${aviso && aviso.nuevo === i ? ' nuevo' : ''}" style="--i:${i}" aria-label="${premio ? 'Compra 8: 10% de descuento' : 'Compra ' + (i + 1)}${lleno ? ' (sellada)' : ''}">${lleno
         ? '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : premio ? '<b>10%</b>' : `<i>${i + 1}</i>`}</span>`;
     }).join('')}</div>
-    ${t.canjes ? `<small class="tj-canjes">Tarjetas completadas: ${t.canjes}</small>` : ''}`;
+    ${t.canjes ? `<small class="tj-canjes">Tarjetas completadas: ${t.canjes}</small>` : ''}
+    <small class="tj-voltea" aria-hidden="true">Toca para voltear ↻</small></div>
+    <div class="tj-atras"><b>Tus compras selladas</b>${n ? `<ol>${t.sellos.map((s, i) =>
+      `<li><span>${i + 1}. ${fechaCorta(s.fecha)}</span><span>${s.total ? money(s.total) : 'Folio …' + esc(String(s.folio).slice(-4))}</span></li>`).join('')}</ol>
+      ${gastado ? `<p>Total en esta tarjeta: <b>${money(gastado)}</b></p>` : ''}` : '<p>Aquí verás cada compra cuando te llegue su sello.</p>'}
+      <p class="tj-falta">${faltan > 1 ? `Te faltan <b>${faltan - 1}</b> para tu 10%` : '🎉 Tu próxima compra tiene 10%'}</p>
+      <small class="tj-voltea" aria-hidden="true">Toca para regresar ↻</small></div>`;
   $('#tjEstado').innerHTML = faltan === 1 ? '🎉 <b>¡Tu próxima compra tiene 10% de descuento!</b>'
     : n ? `Llevas <b>${n} de ${META}</b> compras pagadas. Te faltan <b>${faltan - 1}</b> para tu descuento del 10% en la 8ª.`
       : `Aún no tienes sellos. Cuando confirme el pago de tu pedido te mando tu sello por WhatsApp. En tu <b>8ª compra</b> tienes <b>10% de descuento</b>.`;
@@ -939,7 +947,7 @@ $('#pMas').addEventListener('click', () => {   // si quedan pocas piezas, no dej
 $('#formProducto').addEventListener('submit', e => {
   if (e.submitter && e.submitter.value === 'add') {
     addToCart(actual.id, vSel, esencia(), pideAroma(actual) ? aromaTexto() : '', cant);
-    vuelaAlCarrito($('#pMedia'));
+    vuelaAlCarrito($('#pMedia'), cant);
     toast(`${actual.nombre} agregado al carrito`, true);
   }
 });
@@ -1036,26 +1044,28 @@ document.addEventListener('pointerdown', e => {
   w.addEventListener('animationend', () => w.remove());
 }, { passive: true });
 // la foto del producto vuela hasta el carrito y el contador rebota
-function vuelaAlCarrito(desde) {
+function vuelaAlCarrito(desde, n = 1) {
   vibra(14);
   const metas = [$('#btnCarrito'), document.querySelector('.bottom [data-go="carrito"]')].filter(el => el && el.offsetParent);
   const meta = metas.find(el => el.getBoundingClientRect().top > 0 && getComputedStyle(el).display !== 'none') || metas[0];
   const bump = () => {
     document.querySelectorAll('#cuenta, #cuenta2').forEach(c => { c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump'); });
     document.querySelectorAll('#btnCarrito, .bottom [data-go="carrito"]').forEach(c => { c.classList.remove('late'); void c.offsetWidth; c.classList.add('late'); });
+    if (meta) fx.suma(meta, '+' + n);
   };
   if (!desde || !meta || calma()) return bump();
   const a = desde.getBoundingClientRect(), b = meta.getBoundingClientRect();
   const f = desde.cloneNode(true);
-  f.className = 'vuela'; f.removeAttribute('id');
+  f.className = 'vuela'; f.removeAttribute('id'); f.querySelectorAll('[id]').forEach(x => x.removeAttribute('id'));
   const s = Math.min(a.width, a.height, 160);
   f.style.cssText = `left:${a.left + a.width / 2 - s / 2}px;top:${a.top + a.height / 2 - s / 2}px;width:${s}px;height:${s}px`;
   document.body.append(f);
   const dx = b.left + b.width / 2 - (a.left + a.width / 2), dy = b.top + b.height / 2 - (a.top + a.height / 2);
   f.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 },
              { transform: `translate(${dx * .55}px,${dy * .35 - 80}px) scale(.55)`, opacity: .95, offset: .55 },
-             { transform: `translate(${dx}px,${dy}px) scale(.12)`, opacity: .4 }],
+             { transform: `translate(${dx}px,${dy}px) scale(.12)`, opacity: .4, borderRadius: '50%' }],
     { duration: 720, easing: 'cubic-bezier(.5,0,.25,1)' }).onfinish = () => { f.remove(); bump(); };
+  fx.estela(f, 720);
 }
 
 /* ---------- aromas parecidos: misma nota principal, o misma familia, del mismo género y esencia ---------- */
@@ -1144,7 +1154,7 @@ renderHero(); renderCats(); renderGrid(); renderCount(); renderNegocio(); render
 recibeSello(); window.addEventListener('hashchange', recibeSello);
 // bienvenida: solo la primera vez que alguien abre la tienda en ese celular
 $('#dlgBienvenida').addEventListener('close', () => store.set('fr_bienvenida', true));
-if (!store.get('fr_bienvenida', false)) setTimeout(() => { if (!document.querySelector('dialog[open]')) $('#dlgBienvenida').showModal(); }, 700);
+if (!store.get('fr_bienvenida', false)) setTimeout(() => { if (!document.querySelector('dialog[open]')) $('#dlgBienvenida').showModal(); }, 1400);
 if (WHATSAPP) $('#waFlota').href = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent('¡Hola! Tengo una pregunta sobre los productos Fraiche.')}`; else $('#waFlota').hidden = true;
 mueveGota(false); if (document.fonts) document.fonts.ready.then(() => mueveGota(false));
 window.tienda = { mensaje, P, AROMAS, parecidos, get cart() { return cart; } };   // usado por las pruebas

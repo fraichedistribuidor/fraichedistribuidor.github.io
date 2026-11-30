@@ -79,12 +79,12 @@ await prueba('120 ml a $375 / $475 / $435, sin Torsos, Sport ni Polo Club, y rel
   assert.deepEqual(errors, []);
 });
 
-await prueba('sin scroll horizontal en 360, 390, 768 y 1280 px; siempre clara aunque el celular esté en modo oscuro', async () => {
+await prueba('sin scroll horizontal en 360, 390, 768 y 1280 px; clara u oscura según el celular', async () => {
   for (const scheme of ['light', 'dark']) for (const width of [360, 390, 768, 1280]) {
     const { ctx, page } = await abrir({ width, scheme });
     const sobra = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     const fondo = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    assert.equal(fondo, 'rgb(251, 250, 247)', `fondo ${fondo} en modo ${scheme}`);
+    assert.equal(fondo, scheme === 'dark' ? 'rgb(14, 18, 17)' : 'rgb(251, 250, 247)', `fondo ${fondo} en modo ${scheme}`);
     if (SHOTS && (width === 390 || width === 1280)) await page.screenshot({ path: path.join(ROOT, 'pruebas', `inicio-${width}-${scheme}.png`), fullPage: width === 1280 });
     await ctx.close();
     assert.ok(sobra <= 0, `se desborda ${sobra}px a ${width}px (${scheme})`);
@@ -622,6 +622,54 @@ await prueba('efectos: vista previa de fotos (deslizar y elegir), frasco que se 
   assert.ok(ok, 'aviso con palomita');
   assert.ok(/^scaleY\(1(\.0+)?\)$/.test(lleno), lleno);
   assert.ok(chico, 'el encabezado se encoge al bajar');
+  assert.deepEqual(errors, []);
+});
+
+await prueba('efectos 2: pantalla de inicio una vez al día, +1 al carrito, deslizar para quitar, tarjeta que se voltea, corazones y aparecer al bajar', async () => {
+  const sellos = [{ folio: 'F-011126-1200-ABCD', fecha: '2026-11-01', total: 289 }, { folio: 'F-021126-1200-ABCD', fecha: '2026-11-02', total: 150 }];
+  const { ctx, page, errors } = await abrir({ calma: false, movil: true, tarjeta: { sellos, pendientes: [], usados: [], canjes: 0 } });
+  const splash1 = await page.locator('.fx-splash').count();
+  await page.waitForTimeout(1700);
+  const splashFuera = await page.locator('.fx-splash').count();
+  const activa = await page.locator('.slide.activa').count();
+  const ocultos = await page.locator('.fx-rev:not(.visto)').count();
+  // corazones al marcar favorito
+  await page.click('.cat[data-cat="nuevo"]'); await page.waitForTimeout(500);
+  await page.locator('.card .fav').first().click();
+  const corazones = await page.locator('.fx-p.corazon').count();
+  // agregar: sale el "+1"
+  await page.click('.card .add[data-open="nuevo-60"]');
+  await page.click('#pAgregar'); await page.waitForTimeout(900);
+  const suma = await page.evaluate(() => [...document.querySelectorAll('.fx-suma')].map(e => e.textContent));
+  // deslizar a la izquierda en el carrito lo quita
+  await page.evaluate(() => abrirCarrito());
+  const antes = await page.locator('#items .item').count();
+  await page.evaluate(() => {
+    const li = document.querySelector('#items .item'), r = li.getBoundingClientRect(), y = r.top + r.height / 2;
+    const ev = (t, x) => li.querySelector('div').dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 7, pointerType: 'touch', clientX: x, clientY: y }));
+    ev('pointerdown', r.right - 20); ev('pointermove', r.right - 60); ev('pointermove', r.right - 200); ev('pointermove', r.left + 10); ev('pointerup', r.left + 10);
+  });
+  await page.waitForTimeout(700);
+  const despues = await page.locator('#items .item').count();
+  await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+  // tarjeta: se voltea y atrás muestra las compras
+  await page.evaluate(() => { renderTarjeta(); document.getElementById('dlgTarjeta').showModal(); });
+  await page.click('#tarjetaCard'); await page.waitForTimeout(700);
+  const atras = await page.isVisible('.tj-atras'), txt = await page.textContent('.tj-atras');
+  await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+  // al bajar, las secciones aparecen
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight)); await page.waitForTimeout(900);
+  const vistos = await page.locator('.fx-rev.visto').count();
+  // la pantalla de inicio no vuelve a salir el mismo día
+  await page.reload(); const splash2 = await page.locator('.fx-splash').count();
+  await ctx.close();
+  assert.equal(splash1, 1, 'pantalla de inicio'); assert.equal(splashFuera, 0); assert.equal(splash2, 0, 'solo una vez al día');
+  assert.equal(activa, 1, 'destacado activo');
+  assert.ok(ocultos > 3, `${ocultos} secciones esperando`); assert.ok(vistos >= ocultos, `${vistos} de ${ocultos} aparecieron`);
+  assert.ok(corazones > 3, `${corazones} corazones`);
+  assert.deepEqual(suma, ['+1']);
+  assert.equal(antes, 1); assert.equal(despues, 0, 'deslizar quita el producto');
+  assert.ok(atras && /Tus compras selladas/.test(txt) && /\$439/.test(txt), txt);
   assert.deepEqual(errors, []);
 });
 
