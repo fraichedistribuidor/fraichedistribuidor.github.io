@@ -45,11 +45,44 @@
   .cli li{display:flex;justify-content:space-between;font-size:13px;padding:6px 8px;border-radius:8px;background:var(--bg)}
   .carga{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:8px 14px;font-weight:600;cursor:pointer;margin-left:6px}
   textarea[readonly]{min-height:64px;font-size:12px;word-break:break-all}
+  /* finanzas: método AGI (verde Ahorro, amarillo Ganancia, morado Inversión, como en Gorv) */
+  :root{--A:#14935f;--G:#c98a00;--I:#6d4aff}
+  .mes{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0}
+  .mes b{font-size:17px}
+  .mes button{width:42px;height:42px;padding:0;font-size:18px}
+  .kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+  @media (min-width:640px){.kpis{grid-template-columns:repeat(4,1fr)}}
+  .kpi{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:var(--bg)}
+  .kpi small{display:block;color:var(--muted);font-size:12px;font-weight:600}
+  .kpi b{font-size:19px;font-variant-numeric:tabular-nums}
+  .kpi.a{border-color:color-mix(in srgb,var(--A) 40%,transparent)}.kpi.a b{color:var(--A)}
+  .kpi.g{border-color:color-mix(in srgb,var(--G) 40%,transparent)}.kpi.g b{color:var(--G)}
+  .kpi.i{border-color:color-mix(in srgb,var(--I) 40%,transparent)}.kpi.i b{color:var(--I)}
+  .barra{display:flex;height:14px;border-radius:99px;overflow:hidden;background:var(--line);margin:10px 0 4px}
+  .barra i{display:block;height:100%}
+  .barra .a,.pt.a{background:var(--A)}.barra .g,.pt.g{background:var(--G)}.barra .i,.pt.i{background:var(--I)}
+  .pt{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 4px 0 8px}
+  .agi{font-size:12.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .renglon{display:grid;grid-template-columns:72px 1fr 1fr 30px;gap:6px 8px;align-items:end;padding:10px 0;border-bottom:1px solid var(--line)}
+  .renglon .nom{grid-column:1 / -1}
+  .renglon input{padding:8px}
+  .renglon .quita{padding:6px 0;border:0;background:none;font-size:18px}
+  .renglon small{display:block;color:var(--muted);font-size:12px}
+  .renglon label{font-size:11.5px;margin:0 0 2px;color:var(--muted)}
+  .renglon .nom{min-width:0}
+  .falta{border-color:#e2a516 !important;background:#fff7e0 !important}
+  .resumen{display:grid;gap:4px;margin:10px 0;font-variant-numeric:tabular-nums}
+  .resumen div{display:flex;justify-content:space-between}
+  .venta summary{flex-wrap:wrap}
+  .venta ul li{flex-wrap:wrap;gap:4px}
+  .tabla{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+  .tabla th,.tabla td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}
+  .tabla th:first-child,.tabla td:first-child{text-align:left}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header><img src="img/logo/logo-96.png" alt=""><div><h1>Panel de la tienda</h1><div class="nota" style="margin:0">Sella compras, y cambia agotados, precios, promociones y reseñas sin tocar el código.</div></div></header>
+  <header><img src="img/logo/logo-96.png" alt=""><div><h1>Panel de la tienda</h1><div class="nota" style="margin:0">Sella compras, lleva tus finanzas (AGI), y cambia agotados, precios, promociones y reseñas sin tocar el código.</div></div></header>
   <p class="nota">Este panel no cambia la página por sí solo: al terminar, descarga el archivo <b>ajustes.js</b> y súbelo a GitHub (abajo vienen los pasos). Si alguien más abre esta página, no puede cambiar nada de tu tienda.</p>
 
   <section id="secSellos">
@@ -71,6 +104,41 @@
     <p class="nota">Guarda el respaldo en un lugar seguro (por ejemplo, Google Drive). Si cambias de celular o borras el navegador, con él recuperas tu llave y tu lista de sellos. <b>No lo compartas:</b> con tu llave cualquiera podría crear sellos.</p>
   </section>
   <datalist id="clientesLista"></datalist>
+
+  <section id="secFin">
+    <h2>Finanzas · método AGI</h2>
+    <p class="nota">Cada venta se reparte sola: <span class="pt i"></span><b>Inversión</b> = lo que te costó (para volver a surtir) · lo que sobra se divide en <span class="pt a"></span><b>Ahorro</b> y <span class="pt g"></span><b>Ganancia</b>.
+      <br>🔒 Todo esto se guarda <b>solo en este celular</b>: no va en ajustes.js y nadie lo ve en la página.</p>
+    <div class="mes"><button id="finAntes" aria-label="Mes anterior">‹</button><b id="finMes"></b><button id="finDespues" aria-label="Mes siguiente">›</button></div>
+    <div id="finResumen"></div>
+
+    <h3 class="sub">Registrar una venta</h3>
+    <label for="finPega">Pega aquí el pedido que te llegó por WhatsApp</label>
+    <textarea id="finPega" placeholder="¡Hola! Quiero hacer este pedido (F-…):&#10;1. Perfume 60 ml · …&#10;   1 × $212 = $212"></textarea>
+    <p class="fila"><button class="pri" id="finLeer">Leer pedido</button><button id="finManual">Venta a mano (en persona)</button></p>
+    <div id="finEditor"></div>
+
+    <h3 class="sub">Ventas del mes</h3>
+    <div id="finVentas"></div>
+    <h3 class="sub">Lo que más te deja este mes</h3>
+    <div id="finTop"></div>
+
+    <h3 class="sub">Tus costos</h3>
+    <p class="nota">Lo que tú pagas por cada producto, por esencia. Los rellenos a tu medida usan tus costos de <b>Relleno X ml</b> (si el tamaño no está, lo calcula entre los dos más cercanos). Si al registrar una venta falta un costo, lo escribes ahí mismo y se guarda aquí.</p>
+    <input id="finBuscaCosto" type="search" placeholder="Buscar producto: Perfume 60 ml, Relleno, body…" list="finNombres">
+    <div id="finCostoEditor"></div>
+    <div id="finCostos"></div>
+
+    <h3 class="sub">Reparto de lo que sobra</h3>
+    <div class="fila"><div><label for="finPctA">Ahorro (%)</label><input id="finPctA" type="number" min="0" max="100" step="1" inputmode="numeric"></div>
+      <div><label>Ganancia (%)</label><input id="finPctG" disabled></div></div>
+    <p class="nota">Se aplica a las ventas nuevas; las que ya registraste guardan su reparto.</p>
+
+    <p class="fila"><button id="finRespaldo">Descargar respaldo de finanzas</button>
+      <label class="carga">Cargar respaldo o lista de costos<input type="file" id="finCarga" accept="application/json,.json" hidden></label>
+      <button id="finCsv">Descargar el mes en Excel (CSV)</button></p>
+  </section>
+  <datalist id="finNombres"></datalist>
 
   <section>
     <h2>Tu negocio</h2>
@@ -353,7 +421,223 @@ $('#copiar').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(archivo()); $('#msg').textContent = 'Copiado'; } catch (e) { $('#msg').textContent = 'No se pudo copiar; usa Descargar'; }
 });
 renderAgotados(); renderPrecios(); renderPromos(); renderResenas();
-window.panel = { archivo, get A() { return A; }, get sellados() { return sellados; }, get llave() { return llave; } };   // usado por las pruebas
+
+// ---- finanzas: método AGI ----
+// Solo en este navegador (fr_fin). Inversión = costo; lo que sobra: Ahorro (pctA %) y Ganancia (el resto).
+const FIN0 = { costos: {}, pctA: 50, ventas: [] };
+let F = Object.assign({}, FIN0, store.get('fr_fin') || {});
+const guardaFin = () => store.set('fr_fin', F);
+const MEDIDA = 'Relleno de perfume';                       // su costo es por ml
+const ESN = { 'Esencia de línea': 'linea', 'Esencia neeche': 'neeche', 'Esencia árabe': 'arabe' };
+const ESNOM = { linea: 'Línea', neeche: 'Neeche', arabe: 'Árabe' };
+const pesos = n => { const v = Math.abs(Math.round(n * 100) / 100); return (n < 0 ? '−$' : '$') + v.toLocaleString('es-MX', v % 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : {}); };
+const num = s => +String(s || '').replace(/[^\d.]/g, '') || 0;
+const NOMBRES = [...new Set([MEDIDA, ...(window.PRODUCTOS || []).filter(p => !p.medida && (p.cat === 'nuevo' || p.mostrar)).map(p => p.nombre),
+  ...(window.EXISTENCIAS || []).map(p => p.nombre), ...(window.CATALOGO || []).map(p => p.nombre)])];
+const pintaNombres = () => { $('#finNombres').innerHTML = [...new Set([...NOMBRES, ...Object.keys(F.costos).map(k => k.split('|')[0])])].map(n => `<option value="${esc(n)}">`).join(''); };
+const claveCosto = (nombre, es) => nombre + '|' + (es || 'linea');
+const r2 = n => Math.round(n * 100) / 100;
+// relleno a tu medida: con tu tabla "Relleno X ml"; entre dos tamaños se reparte en proporción (como el precio)
+function costoMedida(ml, es) {
+  if (!ml) return null;
+  const t = Object.entries(F.costos).map(([k, c]) => { const m = k.match(/^Relleno (\d+) ml\|(\w+)$/); return m && m[2] === es ? [+m[1], c] : null; })
+    .filter(Boolean).sort((a, b) => a[0] - b[0]);
+  if (!t.length) { const pm = F.costos[claveCosto(MEDIDA, es)]; return pm != null ? r2(pm * ml) : null; }
+  const ex = t.find(x => x[0] === ml); if (ex) return ex[1];
+  if (ml < t[0][0]) return r2(t[0][1] / t[0][0] * ml);
+  const u = t[t.length - 1]; if (ml > u[0]) return r2(u[1] / u[0] * ml);
+  const i = t.findIndex(x => x[0] > ml), [m0, c0] = t[i - 1], [m1, c1] = t[i];
+  return r2(c0 + (c1 - c0) * (ml - m0) / (m1 - m0));
+}
+// costo de una pieza: primero el de su opción (p. ej. "Protector solar · Facial 50 ml"), luego el del producto
+function costoDe(r) {
+  const es = r.es || 'linea', vp = r.vp || [];
+  for (let k = vp.length; k >= 1; k--) { const c = F.costos[`${r.nombre} · ${vp.slice(0, k).join(' · ')}|${es}`]; if (c != null) return c; }
+  if (r.nombre === MEDIDA) return costoMedida(r.ml, es);
+  return F.costos[claveCosto(r.nombre, es)] ?? null;
+}
+// lee el texto del pedido que manda la tienda por WhatsApp
+function leePedido(txt) {
+  const L = txt.split(/\r?\n/), items = [];
+  for (let i = 0; i < L.length; i++) {
+    const m = L[i].match(/^\s*\d+\.\s+(.+?)\s*$/); if (!m) continue;
+    const q = (L[i + 1] || '').match(/^\s*(\d+)\s*[×x]\s*(?:\$\s*([\d,]+(?:\.\d+)?)|precio por confirmar)/i); if (!q) continue;
+    const partes = m[1].split(' · '), nombre = partes.shift().trim(); let es = 'linea', ml = 0, aroma = ''; const det = [];
+    for (const p of partes) {
+      if (ESN[p.trim()]) es = ESN[p.trim()];
+      else if (/^Aroma:/.test(p)) aroma = p.replace(/^Aroma:\s*/, '');
+      else { const k = p.match(/^(\d+)\s*ml$/); if (k && nombre === MEDIDA) ml = +k[1]; det.push(p); }
+    }
+    const r = { nombre, det: [...det, aroma].filter(Boolean).join(' · '), vp: det, es, ml, cant: +q[1], precio: q[2] ? num(q[2]) : null };
+    r.costo = costoDe(r); items.push(r); i++;
+  }
+  const f = (txt.match(/\b(F-\d{6}-\d{4}(?:-[2-9A-HJKMNP-Z]{4})?)\b/) || [])[1] || '';
+  const d = (txt.match(/Descuento[^\n]*?[−-]\s*\$\s*([\d,]+(?:\.\d+)?)/) || [])[1];
+  return { folio: f, cliente: ((txt.match(/^\s*Nombre:\s*(.+)$/m) || [])[1] || '').trim(), pago: ((txt.match(/^\s*Pago:\s*(Efectivo|Transferencia)/m) || [])[1] || ''),
+    desc: d ? num(d) : 0, items };
+}
+// total y reparto AGI de una venta
+function cuentas(v, pctA = F.pctA) {
+  const bruto = v.items.reduce((a, r) => a + r.cant * (r.precio || 0), 0), total = Math.max(0, bruto - (v.desc || 0));
+  const I = v.items.reduce((a, r) => a + r.cant * (r.costo || 0), 0), sobra = total - I;
+  const A = sobra > 0 ? Math.round(sobra * pctA) / 100 : 0;
+  return { bruto, total: r2(total), I: r2(I), A, G: r2(sobra - A) };
+}
+let borrador = null;                                         // la venta que estás registrando
+const mesDe = f => f.slice(0, 7);
+let finMes = mesDe(hoy());
+function renderFin() {
+  const [y, m] = finMes.split('-').map(Number);
+  const nm = new Date(y, m - 1, 15).toLocaleDateString('es-MX', { month: 'long', year: 'numeric' });
+  $('#finMes').textContent = nm[0].toUpperCase() + nm.slice(1);
+  const vs = F.ventas.filter(v => mesDe(v.fecha) === finMes);
+  const t = vs.reduce((a, v) => ({ total: a.total + v.total, I: a.I + v.I, A: a.A + v.A, G: a.G + v.G }), { total: 0, I: 0, A: 0, G: 0 });
+  const pz = vs.reduce((a, v) => a + v.items.reduce((b, r) => b + r.cant, 0), 0), base = Math.max(t.total, t.I + t.A + Math.max(0, t.G)) || 1;
+  $('#finResumen').innerHTML = `<div class="kpis">
+      <div class="kpi"><small>Cobraste</small><b>${pesos(t.total)}</b></div>
+      <div class="kpi i"><small>Inversión (costo)</small><b>${pesos(t.I)}</b></div>
+      <div class="kpi a"><small>Ahorro</small><b>${pesos(t.A)}</b></div>
+      <div class="kpi g"><small>Ganancia</small><b>${pesos(t.G)}</b></div></div>
+    <div class="barra" aria-hidden="true"><i class="i" style="width:${t.I / base * 100}%"></i><i class="a" style="width:${t.A / base * 100}%"></i><i class="g" style="width:${Math.max(0, t.G) / base * 100}%"></i></div>
+    <p class="nota">${vs.length} venta${vs.length === 1 ? '' : 's'} · ${pz} pieza${pz === 1 ? '' : 's'}${t.total ? ` · te queda ${Math.round((t.A + t.G) / t.total * 100)} % de lo que cobras (Ahorro + Ganancia)` : ''}</p>`;
+  $('#finVentas').innerHTML = vs.length ? vs.map(v => `<details class="item cli venta"><summary><span><b>${pesos(v.total)}</b> <small>${esc(v.fecha.slice(8))}/${esc(v.fecha.slice(5, 7))} · ${esc(v.cliente || 'Sin nombre')}${v.folio ? ' · ' + esc(v.folio) : ''}${v.pago ? ' · ' + esc(v.pago) : ''}</small></span>
+      <span class="agi"><span class="pt i"></span>${pesos(v.I)}<span class="pt a"></span>${pesos(v.A)}<span class="pt g"></span>${pesos(v.G)}</span></summary>
+      <ul>${v.items.map(r => `<li><span>${r.cant} × ${esc(r.nombre)}${r.det ? ' · <small>' + esc(r.det) + '</small>' : ''}${r.nombre === MEDIDA || r.es !== 'linea' ? ' <small>(' + ESNOM[r.es] + ')</small>' : ''}</span><small>vende ${pesos(r.precio || 0)} · cuesta ${pesos(r.costo || 0)}</small></li>`).join('')}
+        ${v.desc ? `<li><span>Descuento tarjeta de fidelidad</span><small>−${pesos(v.desc)}</small></li>` : ''}</ul>
+      <p class="fila" style="margin:8px 0 0"><button data-fin-sella="${esc(v.id)}" ${v.folio ? '' : 'hidden'}>Sellar este pedido</button><button data-fin-borra="${esc(v.id)}">Borrar venta</button></p></details>`).join('')
+    : '<p class="nota">Aún no hay ventas registradas en este mes.</p>';
+  const top = {};
+  for (const v of vs) for (const r of v.items) { const k = r.nombre, o = top[k] || (top[k] = { pz: 0, vende: 0, deja: 0 }); o.pz += r.cant; o.vende += r.cant * (r.precio || 0); o.deja += r.cant * ((r.precio || 0) - (r.costo || 0)); }
+  const tl = Object.entries(top).sort((a, b) => b[1].deja - a[1].deja).slice(0, 8);
+  $('#finTop').innerHTML = tl.length ? `<table class="tabla"><tr><th>Producto</th><th>Piezas</th><th>Vendiste</th><th>Te deja</th></tr>${tl.map(([n, o]) => `<tr><td>${esc(n)}</td><td>${o.pz}</td><td>${pesos(o.vende)}</td><td>${pesos(o.deja)}</td></tr>`).join('')}</table>` : '<p class="nota">Aquí verás qué productos te dejan más.</p>';
+  $('#finPctA').value = F.pctA; $('#finPctG').value = 100 - F.pctA + ' %';
+  renderCostos(); pintaNombres();
+}
+// redibuja después del evento (si no, al quitar el campo que tiene el foco el navegador se queja)
+let editorPend = 0;
+const pintaEditor = () => { clearTimeout(editorPend); editorPend = setTimeout(() => renderEditor(), 0); };
+function renderEditor(aviso = '') {
+  clearTimeout(editorPend);
+  if (!borrador) { $('#finEditor').innerHTML = aviso; return; }
+  const v = borrador, c = cuentas(v), falta = v.items.some(r => r.costo == null || r.precio == null);
+  $('#finEditor').innerHTML = `<div class="item" style="display:block">
+    <div class="fila"><div><label for="fvFecha">Fecha</label><input id="fvFecha" type="date" value="${esc(v.fecha)}"></div>
+      <div><label for="fvCliente">Cliente</label><input id="fvCliente" value="${esc(v.cliente)}" list="clientesLista" placeholder="Nombre"></div>
+      <div><label for="fvFolio">Folio</label><input id="fvFolio" value="${esc(v.folio)}" placeholder="(opcional)"></div></div>
+    ${v.items.map((r, i) => `<div class="renglon">
+      <div class="nom">${r.manual ? `<label>Producto</label><input data-fr="${i}" data-k="nombre" value="${esc(r.nombre)}" list="finNombres" placeholder="Perfume 60 ml">
+          <select data-fr="${i}" data-k="es" style="margin-top:4px">${Object.entries(ESNOM).map(([k, n]) => `<option value="${k}" ${r.es === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
+          ${r.nombre === MEDIDA ? `<input data-fr="${i}" data-k="ml" type="number" min="1" value="${r.ml || ''}" placeholder="ml" style="margin-top:4px">` : ''}`
+        : `<b>${esc(r.nombre)}</b><small>${esc([r.det, ESNOM[r.es]].filter(Boolean).join(' · '))}</small>`}</div>
+      <div><label>Cant.</label><input data-fr="${i}" data-k="cant" type="number" min="1" inputmode="numeric" value="${r.cant}"></div>
+      <div><label>Precio c/u</label><input data-fr="${i}" data-k="precio" type="number" min="0" step="0.5" inputmode="decimal" value="${r.precio ?? ''}" class="${r.precio == null ? 'falta' : ''}" placeholder="$"></div>
+      <div><label>Costo c/u</label><input data-fr="${i}" data-k="costo" type="number" min="0" step="0.5" inputmode="decimal" value="${r.costo ?? ''}" class="${r.costo == null ? 'falta' : ''}" placeholder="¿cuánto?"></div>
+      <button class="quita" data-fr-quita="${i}" aria-label="Quitar">×</button></div>`).join('')}
+    <p><button id="fvOtro">+ Otro producto</button></p>
+    ${v.desc ? `<p class="nota">Descuento de tarjeta de fidelidad: −${pesos(v.desc)}</p>` : ''}
+    <div class="resumen"><div><span>Cobraste</span><b>${pesos(c.total)}</b></div>
+      <div><span><span class="pt i"></span>Inversión (costo)</span><b>${pesos(c.I)}</b></div>
+      <div><span><span class="pt a"></span>Ahorro (${F.pctA} %)</span><b>${pesos(c.A)}</b></div>
+      <div><span><span class="pt g"></span>Ganancia (${100 - F.pctA} %)</span><b>${pesos(c.G)}</b></div></div>
+    ${falta ? '<p class="error">Escribe los precios y costos marcados en amarillo. Los costos se guardan para la próxima vez.</p>' : ''}
+    ${c.G < 0 ? '<p class="error">Ojo: en esta venta pierdes dinero (cobraste menos de lo que te costó).</p>' : ''}
+    <p class="fila"><button class="pri" id="fvGuardar" ${falta || !v.items.length ? 'disabled' : ''}>Guardar venta</button><button id="fvCancelar">Cancelar</button></p></div>`;
+}
+function nuevoRenglon() { return { manual: true, nombre: '', det: '', es: 'linea', ml: 0, cant: 1, precio: null, costo: null }; }
+$('#finLeer').addEventListener('click', () => {
+  const p = leePedido($('#finPega').value);
+  if (!p.items.length) { borrador = null; renderEditor('<p class="error">No encontré productos. Copia el pedido completo, tal como te llegó por WhatsApp.</p>'); return; }
+  borrador = { fecha: hoy(), ...p }; renderEditor();
+});
+$('#finManual').addEventListener('click', () => { borrador = { fecha: hoy(), folio: '', cliente: '', pago: '', desc: 0, items: [nuevoRenglon()] }; renderEditor(); });
+// lo que escribes en la venta: si cambias un costo, se guarda en tu lista de costos
+document.addEventListener('change', e => {
+  const t = e.target; if (!borrador) return;
+  if (t.dataset.fr != null) {
+    const r = borrador.items[+t.dataset.fr], k = t.dataset.k;
+    if (k === 'nombre' || k === 'es' || k === 'ml') { r[k] = k === 'ml' ? +t.value : t.value.trim(); r.costo = costoDe(r); }
+    else if (k === 'cant') r.cant = Math.max(1, Math.round(+t.value || 1));
+    else { const val = t.value === '' ? null : Math.max(0, +t.value); r[k] = val;
+      if (k === 'costo' && val != null && r.nombre && !(r.nombre === MEDIDA && !r.ml)) {
+        const vp = r.vp && r.vp.length && r.nombre !== MEDIDA && F.costos[claveCosto(r.nombre, r.es)] == null && Object.keys(F.costos).some(x => x.startsWith(r.nombre + ' · ')) ? ' · ' + r.vp.join(' · ') : '';
+        F.costos[r.nombre === MEDIDA ? claveCosto(`Relleno ${r.ml} ml`, r.es) : claveCosto(r.nombre + vp, r.es)] = val; guardaFin(); renderCostos(); } }
+    pintaEditor(); return;
+  }
+  if (t.id === 'fvFecha') borrador.fecha = t.value || hoy();
+  if (t.id === 'fvCliente') borrador.cliente = t.value.trim();
+  if (t.id === 'fvFolio') borrador.folio = t.value.trim().toUpperCase();
+});
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (t.id === 'fvOtro') { borrador.items.push(nuevoRenglon()); renderEditor(); }
+  if (t.dataset.frQuita != null) { borrador.items.splice(+t.dataset.frQuita, 1); renderEditor(); }
+  if (t.id === 'fvCancelar') { borrador = null; renderEditor(); }
+  if (t.id === 'fvGuardar') {
+    const v = borrador;
+    if (v.folio && F.ventas.some(x => x.folio === v.folio) && !confirm(`Ya registraste una venta con el folio ${v.folio}. ¿Guardarla otra vez?`)) return;
+    const c = cuentas(v);
+    const venta = { id: Date.now().toString(36), fecha: v.fecha, folio: v.folio, cliente: v.cliente, pago: v.pago, desc: v.desc || 0, pctA: F.pctA,
+      items: v.items.map(({ manual, ...r }) => r), total: c.total, I: c.I, A: c.A, G: c.G };
+    F.ventas = [venta, ...F.ventas].sort((a, b) => b.fecha.localeCompare(a.fecha)); guardaFin();
+    borrador = null; $('#finPega').value = ''; finMes = mesDe(venta.fecha); renderFin();
+    renderEditor(`<div class="item" style="display:block"><b class="ok">✔ Venta guardada: ${pesos(venta.total)}</b><br><small>Inversión ${pesos(venta.I)} · Ahorro ${pesos(venta.A)} · Ganancia ${pesos(venta.G)}</small>
+      ${venta.folio && !sellados.some(s => s.folio === venta.folio) ? `<p><button data-fin-sella="${esc(venta.id)}">Sellar este pedido en su tarjeta</button></p>` : ''}</div>`);
+  }
+  if (t.dataset.finBorra) { if (!confirm('¿Borrar esta venta?')) return; F.ventas = F.ventas.filter(v => v.id !== t.dataset.finBorra); guardaFin(); renderFin(); }
+  if (t.dataset.finSella) {   // llena "Sellar compras" con el folio y el cliente
+    const v = F.ventas.find(x => x.id === t.dataset.finSella); if (!v) return;
+    $('#sFolio').value = v.folio; if (v.cliente) { $('#sCliente').value = v.cliente; $('#sCliente').dispatchEvent(new Event('change')); }
+    $('#secSellos').scrollIntoView({ behavior: 'smooth' }); $('#sFolio').focus({ preventScroll: true });
+  }
+  if (t.id === 'finAntes' || t.id === 'finDespues') {
+    const [y, m] = finMes.split('-').map(Number), d = new Date(y, m - 1 + (t.id === 'finAntes' ? -1 : 1), 15);
+    finMes = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; renderFin();
+  }
+  if (t.id === 'fcGuardar') {
+    const n = $('#finBuscaCosto').value.trim(); if (!n) return;
+    document.querySelectorAll('[data-fc]').forEach(i => { const k = claveCosto(n, i.dataset.fc); if (i.value === '') delete F.costos[k]; else F.costos[k] = Math.max(0, +i.value); });
+    guardaFin(); renderCostos(); $('#finCostoEditor').innerHTML = '<p class="ok">Costo guardado</p>'; $('#finBuscaCosto').value = '';
+  }
+  if (t.dataset.fcQuita) { Object.keys(F.costos).filter(k => k.startsWith(t.dataset.fcQuita + '|')).forEach(k => delete F.costos[k]); guardaFin(); renderCostos(); }
+});
+function renderCostoEditor() {
+  const n = $('#finBuscaCosto').value.trim();
+  if (!n) { $('#finCostoEditor').innerHTML = ''; return; }
+  $('#finCostoEditor').innerHTML = `<div class="item" style="display:block"><b>${esc(n)}</b>${n === MEDIDA ? ' <small>· costo por ml (solo si no tienes la tabla de Relleno X ml)</small>' : ''}
+    <div class="fila">${Object.entries(ESNOM).map(([k, e]) => `<div><label>${e}</label><input type="number" min="0" step="0.01" inputmode="decimal" data-fc="${k}" value="${F.costos[claveCosto(n, k)] ?? ''}" placeholder="$"></div>`).join('')}</div>
+    <p><button id="fcGuardar">Guardar costo</button></p></div>`;
+}
+$('#finBuscaCosto').addEventListener('input', renderCostoEditor);
+function renderCostos() {
+  const g = {};
+  for (const [k, c] of Object.entries(F.costos)) { const [n, es] = k.split('|'); (g[n] = g[n] || {})[es] = c; }
+  const l = Object.entries(g).sort((a, b) => a[0].localeCompare(b[0], 'es'));
+  $('#finCostos').innerHTML = l.length ? `<details class="item cli"><summary><span><b>${l.length} producto${l.length === 1 ? '' : 's'} con costo</b></span><small>ver lista</small></summary>
+    <ul>${l.map(([n, o]) => `<li><span>${esc(n)}${n === MEDIDA ? ' <small>(por ml)</small>' : ''}</span><span><small>${Object.entries(ESNOM).filter(([k]) => o[k] != null).map(([k, e]) => `${e} ${pesos(o[k])}`).join(' · ')}</small>
+      <button data-fc-quita="${esc(n)}" style="padding:0 6px;border:0;background:none">×</button></span></li>`).join('')}</ul></details>`
+    : '<p class="nota">Aún no tienes costos guardados.</p>';
+}
+$('#finPctA').addEventListener('input', e => { F.pctA = Math.min(100, Math.max(0, Math.round(+e.target.value || 0))); $('#finPctG').value = 100 - F.pctA + ' %'; guardaFin(); if (borrador) pintaEditor(); });
+const bajaArchivo = (nombre, texto, tipo) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([texto], { type: tipo })); a.download = nombre; a.click(); URL.revokeObjectURL(a.href); };
+$('#finRespaldo').addEventListener('click', () => bajaArchivo(`respaldo-finanzas-${hoy()}.json`, JSON.stringify({ tipo: 'finanzas-fraiche', fecha: hoy(), ...F }, null, 1), 'application/json'));
+$('#finCarga').addEventListener('change', async e => {
+  try {
+    const r = JSON.parse(await e.target.files[0].text());
+    if (r.tipo !== 'finanzas-fraiche' && r.tipo !== 'costos-fraiche') throw new Error();
+    F.costos = { ...F.costos, ...(r.costos || {}) };
+    if (r.tipo === 'finanzas-fraiche') { const ids = new Set(F.ventas.map(v => v.id)); F.ventas = [...F.ventas, ...(r.ventas || []).filter(v => !ids.has(v.id))].sort((a, b) => b.fecha.localeCompare(a.fecha)); if (r.pctA != null) F.pctA = r.pctA; }
+    guardaFin(); renderFin(); alert(r.tipo === 'costos-fraiche' ? `Listo: ${Object.keys(r.costos || {}).length} costos cargados.` : 'Respaldo de finanzas cargado.');
+  } catch (x) { alert('Ese archivo no es un respaldo de finanzas ni una lista de costos.'); }
+  e.target.value = '';
+});
+$('#finCsv').addEventListener('click', () => {
+  const vs = F.ventas.filter(v => mesDe(v.fecha) === finMes), q = x => `"${String(x ?? '').replace(/"/g, '""')}"`;
+  const filas = [['Fecha', 'Folio', 'Cliente', 'Pago', 'Productos', 'Cobrado', 'Inversion (costo)', 'Ahorro', 'Ganancia'].map(q).join(','),
+    ...vs.map(v => [v.fecha, v.folio, v.cliente, v.pago, v.items.map(r => `${r.cant} x ${r.nombre}${r.det ? ' (' + r.det + ')' : ''}`).join('; '), v.total, v.I, v.A, v.G].map(q).join(','))];
+  bajaArchivo(`ventas-${finMes}.csv`, '﻿' + filas.join('\n'), 'text/csv');
+});
+renderFin();
+window.panel = { archivo, leePedido, cuentas, get F() { return F; }, get A() { return A; }, get sellados() { return sellados; }, get llave() { return llave; } };   // usado por las pruebas
 </script>
 </body>
 </html>

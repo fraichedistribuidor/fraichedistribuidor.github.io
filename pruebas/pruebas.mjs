@@ -673,6 +673,46 @@ await prueba('efectos 2: pantalla de inicio una vez al día, +1 al carrito, desl
   assert.deepEqual(errors, []);
 });
 
+await prueba('panel · finanzas AGI: pega el pedido de WhatsApp, reconoce productos, usa los costos y reparte Inversión, Ahorro y Ganancia', async () => {
+  // 1) un pedido real armado en la tienda
+  const t = await abrir();
+  const msg = await t.page.evaluate(() => {
+    addToCart('nuevo-60', 0, 'linea', 'Vainilla (Dama)', 2);
+    const m = tienda.P.find(p => p.medida); addToCart(m.id, 37 - 10, 'neeche', 'Oud (Unisex)', 1);
+    return mensaje();
+  });
+  await t.ctx.close();
+  // 2) el panel lo lee
+  const { ctx, page, errors } = await abrir({ ruta: 'panel.html' });
+  await page.evaluate(() => localStorage.setItem('fr_fin', JSON.stringify({ costos: { 'Perfume 60 ml|linea': 90, 'Relleno 30 ml|neeche': 59, 'Relleno 50 ml|neeche': 100.5 }, pctA: 50, ventas: [] })));
+  await page.reload();
+  await page.fill('#finPega', msg); await page.click('#finLeer');
+  const filas = await page.locator('#finEditor .renglon').count();
+  await page.click('#fvGuardar');
+  const v = await page.evaluate(() => panel.F.ventas[0]);
+  const kpi = await page.textContent('#finResumen');
+  // 3) venta a mano con un costo que falta: se escribe ahí y queda guardado
+  await page.click('#finManual');
+  await page.fill('#finEditor [data-k="nombre"]', 'Crema corporal'); await page.locator('#finEditor [data-k="nombre"]').dispatchEvent('change'); await page.waitForTimeout(50);
+  await page.fill('#finEditor [data-k="precio"]', '120'); await page.locator('#finEditor [data-k="precio"]').dispatchEvent('change'); await page.waitForTimeout(50);
+  const bloqueado = await page.isDisabled('#fvGuardar');
+  await page.fill('#finEditor [data-k="costo"]', '70'); await page.locator('#finEditor [data-k="costo"]').dispatchEvent('change'); await page.waitForTimeout(50);
+  await page.click('#fvGuardar');
+  const F = await page.evaluate(() => panel.F), archivo = await page.evaluate(() => panel.archivo());
+  await ctx.close();
+  assert.equal(filas, 2, msg);
+  const precio60 = v.items[0].precio, rell = v.items[1];
+  assert.equal(v.items[0].cant, 2); assert.equal(v.items[0].costo, 90);
+  assert.equal(rell.nombre, 'Relleno de perfume'); assert.equal(rell.ml, 37); assert.equal(rell.es, 'neeche'); assert.equal(rell.costo, 73.53);
+  assert.equal(v.total, 2 * precio60 + rell.precio); assert.ok(Math.abs(v.I - 253.53) < 0.001, String(v.I));
+  assert.ok(Math.abs(v.A + v.G - (v.total - v.I)) < 0.001); assert.equal(v.A, Math.round((v.total - v.I) * 50) / 100);
+  assert.ok(kpi.includes('Ahorro') && kpi.includes('1 venta'), kpi);
+  assert.ok(bloqueado, 'sin costo no deja guardar');
+  assert.equal(F.costos['Crema corporal|linea'], 70); assert.equal(F.ventas.length, 2);
+  assert.ok(!/costos|Crema corporal|"I"/.test(archivo), 'las finanzas no van en ajustes.js');
+  assert.deepEqual(errors, [], errors.join(' | '));
+});
+
 await prueba('al elegir esencia neeche, el buscador de aromas muestra solo aromas neeche', async () => {
   const { ctx, page } = await abrir();
   await page.click('.cat[data-cat="nuevo"]');
