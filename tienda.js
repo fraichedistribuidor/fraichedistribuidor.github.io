@@ -266,7 +266,8 @@ let cat = 'todo', tag = 'todo', q = '', soloFavs = false;
 const favs = new Set(store.get('fr_favs', []).filter(id => byId[id]));
 // [{id, v, esencia, aroma, cant}]  v = índice de variante (-1 sin variante)
 let cart = store.get('fr_cart', []).map(it => ({ v: -1, ...it }))
-  .filter(it => byId[it.id] && (it.v < 0 || (byId[it.id].var && byId[it.id].var[it.v])) && (!preciosDe(byId[it.id], it.v) || preciosDe(byId[it.id], it.v)[it.esencia] != null));
+  .filter(it => byId[it.id] && (it.v < 0 || (byId[it.id].var && byId[it.id].var[it.v])) && (!preciosDe(byId[it.id], it.v) || preciosDe(byId[it.id], it.v)[it.esencia] != null))
+  .map(it => ({ ...it, cant: Math.min(byId[it.id].quedan || 99, Math.max(1, Math.floor(+it.cant) || 1)) }));   // nada de cantidades negativas o raras
 
 /* ---------- carrusel ---------- */
 // Cambia cada vez que se abre la página: novedades, productos del catálogo, aroma del día y promociones.
@@ -674,6 +675,12 @@ async function firmaValida(f, firma) {
     return await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k, desdeB64u(firma), new TextEncoder().encode('fraiche-sello|' + f));
   } catch (e) { return false; }
 }
+// al abrir: los sellos que traen firma se revisan otra vez; si alguien la inventó o la cambió, ese sello no cuenta
+async function revisaSellos() {
+  const t = tarjeta(), malos = [];
+  for (const s of t.sellos) if (s.firma && !(await firmaValida(s.folio, s.firma))) malos.push(s.folio);
+  if (malos.length && LLAVE) { t.sellos = t.sellos.filter(s => !malos.includes(s.folio)); guardaTarjeta(t); }
+}
 // abre la tienda con #sello=FOLIO.FIRMA (el link que manda el vendedor)
 async function recibeSello() {
   const m = decodeURIComponent(location.hash).match(/^#sello=(F-[0-9A-Z-]{6,24})\.([A-Za-z0-9_-]{40,})$/);
@@ -688,7 +695,7 @@ async function recibeSello() {
     else {
       const p = t.pendientes.find(x => x.folio === f);
       t.pendientes = t.pendientes.filter(x => x.folio !== f);
-      t.sellos.push({ folio: f, fecha: hoyISO(), total: p ? p.total : 0 });
+      t.sellos.push({ folio: f, fecha: hoyISO(), total: p ? p.total : 0, firma });
       t.usados = [...t.usados, f].slice(-300);
       const nuevo = t.sellos.length - 1, completa = t.sellos.length >= META;
       if (completa) { t.sellos = []; t.canjes++; }
@@ -744,6 +751,7 @@ function renderCount() {
 }
 function addToCart(id, v, es, aroma, n) {
   const same = cart.find(it => it.id === id && it.v === v && it.esencia === es && it.aroma === aroma);
+  n = Math.max(1, Math.floor(+n) || 1);
   if (same) same.cant += n; else cart.push({ id, v, esencia: es, aroma, cant: n });
   const max = byId[id] && byId[id].quedan, it = same || cart[cart.length - 1];
   if (max && it.cant > max) { it.cant = max; toast(`Solo quedan ${max} piezas`); }
@@ -1151,10 +1159,26 @@ function renderNegocio() {
 
 /* ---------- arranque ---------- */
 renderHero(); renderCats(); renderGrid(); renderCount(); renderNegocio(); renderSellos(); startAutoplay();
-recibeSello(); window.addEventListener('hashchange', recibeSello);
+revisaSellos().then(() => { renderSellos(); recibeSello(); }); window.addEventListener('hashchange', recibeSello);
 // bienvenida: solo la primera vez que alguien abre la tienda en ese celular
 $('#dlgBienvenida').addEventListener('close', () => store.set('fr_bienvenida', true));
-if (!store.get('fr_bienvenida', false)) setTimeout(() => { if (!document.querySelector('dialog[open]')) $('#dlgBienvenida').showModal(); }, 1400);
+if (!store.get('fr_bienvenida', false) && window === window.top) setTimeout(() => { if (!document.querySelector('dialog[open]')) $('#dlgBienvenida').showModal(); }, 1400);
 if (WHATSAPP) $('#waFlota').href = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent('¡Hola! Tengo una pregunta sobre los productos Fraiche.')}`; else $('#waFlota').hidden = true;
 mueveGota(false); if (document.fonts) document.fonts.ready.then(() => mueveGota(false));
-window.tienda = { mensaje, P, AROMAS, parecidos, get cart() { return cart; } };   // usado por las pruebas
+// el panel abre la tienda escondida y le pregunta el precio real de cada renglón del pedido
+function precioReal(nombre, partes, es, ml) {
+  const ps = P.filter(p => p.nombre === nombre);
+  if (!ps.length) return { existe: false };
+  const precios = [], txt = (partes || []).join(' · ');
+  let opcion = false, quedan = null;
+  for (const p of ps) {
+    let v = -1;
+    if (p.medida) v = (ml || 0) - ML_MIN;
+    else if (p.var && p.var.length && txt) v = p.var.findIndex(x => txt === x.n || txt.startsWith(x.n + ' · '));
+    if (p.medida ? !p.var[v] : txt && p.var && p.var.length && v < 0) continue;
+    opcion = true; if (p.quedan) quedan = p.quedan;
+    const pr = preciosDe(p, v); if (pr && pr[es] != null) precios.push(pr[es]);
+  }
+  return { existe: true, opcion, precios: [...new Set(precios)], quedan };
+}
+window.tienda = { mensaje, P, AROMAS, parecidos, precioReal, DESC, get cart() { return cart; } };   // usado por las pruebas

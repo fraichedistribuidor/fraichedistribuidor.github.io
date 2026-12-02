@@ -173,7 +173,7 @@ const fx = (() => {
 
   // 7) pantalla de inicio con el logo: una vez al día, menos de un segundo y medio
   function presentacion() {
-    if (quieto()) return;
+    if (quieto() || window !== window.top) return;   // no dentro del panel
     const hoy = new Date().toISOString().slice(0, 10);
     try { if (localStorage.getItem('fr_splash') === hoy) return; localStorage.setItem('fr_splash', hoy); } catch (e) { return; }
     const d = document.createElement('div');

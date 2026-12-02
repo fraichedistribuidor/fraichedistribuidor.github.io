@@ -686,7 +686,7 @@ await prueba('panel · finanzas AGI: pega el pedido de WhatsApp, reconoce produc
   const { ctx, page, errors } = await abrir({ ruta: 'panel.html' });
   await page.evaluate(() => localStorage.setItem('fr_fin', JSON.stringify({ costos: { 'Perfume 60 ml|linea': 90, 'Relleno 30 ml|neeche': 59, 'Relleno 50 ml|neeche': 100.5 }, pctA: 50, ventas: [] })));
   await page.reload();
-  await page.fill('#finPega', msg); await page.click('#finLeer');
+  await page.fill('#finPega', msg); await page.click('#finLeer'); await page.waitForSelector('#finEditor .renglon', { timeout: 15000 });
   const filas = await page.locator('#finEditor .renglon').count();
   await page.click('#fvGuardar');
   const v = await page.evaluate(() => panel.F.ventas[0]);
@@ -711,6 +711,60 @@ await prueba('panel · finanzas AGI: pega el pedido de WhatsApp, reconoce produc
   assert.equal(F.costos['Crema corporal|linea'], 70); assert.equal(F.ventas.length, 2);
   assert.ok(!/costos|Crema corporal|"I"/.test(archivo), 'las finanzas no van en ajustes.js');
   assert.deepEqual(errors, [], errors.join(' | '));
+});
+
+await prueba('seguridad: el panel detecta pedidos alterados (precio, cantidad negativa, 10% sin sellos) y aprueba los correctos', async () => {
+  const t = await abrir();
+  const msg = await t.page.evaluate(() => {
+    addToCart('nuevo-60', 0, 'linea', 'Vainilla (Dama)', 2);
+    const m = tienda.P.find(p => p.medida); addToCart(m.id, 45 - 10, 'neeche', '', 1);
+    return mensaje();
+  });
+  await t.ctx.close();
+  const { ctx, page, errors } = await abrir({ ruta: 'panel.html' });
+  const lee = async txt => {
+    await page.fill('#finPega', txt); await page.click('#finLeer');
+    await page.waitForSelector('#finEditor .revisa', { timeout: 15000 });
+    return page.textContent('#finEditor .revisa');
+  };
+  const bueno = await lee(msg);
+  const precio = +msg.match(/1\. Perfume 60 ml[^\n]*\n\s*2 × \$(\d+)/)[1];
+  const malo = msg.replace(`2 × $${precio} = $${2 * precio}`, '2 × $150 = $300');
+  const r1 = await lee(malo);
+  const precioReg = await page.inputValue('#finEditor .renglon [data-k="precio"]');
+  const negativo = msg.replace('\n\n*Total', '\n3. Perfume 60 ml · Human · Esencia de línea\n   -1 × $212 = −$212\n\n*Total');
+  const r2 = await lee(negativo);
+  const conDesc = msg.replace(/\n\n\*Total: \$([\d,.]+)\*/, (m0, x) => {
+    const sub = +x.replace(/,/g, ''), d = Math.round(sub * 0.1);
+    return `\n\nProductos: $${sub}\nDescuento tarjeta de fidelidad (8ª compra, 10%): −$${d}\n*Total: $${sub - d}*`;
+  }).replace('Entrega:', 'Nombre: Ana Pérez\nMis compras anteriores: F-011126-1200-ABCD, F-021126-1200-ABCD\nEntrega:');
+  const r3 = await lee(conDesc);
+  await ctx.close();
+  assert.ok(/coinciden/.test(bueno), bueno);
+  assert.ok(/dice \$150/.test(r1), r1);
+  assert.equal(+precioReg, precio, 'pone el precio real');
+  assert.ok(/cantidad es -1/.test(r2), r2);
+  assert.ok(/lleva 0 de 8/.test(r3) && /no los sellaste/.test(r3), r3);
+  assert.deepEqual(errors, [], errors.join(' | '));
+});
+
+await prueba('seguridad: la tienda no acepta cantidades negativas ni sellos con firma inventada', async () => {
+  const par = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const pub = await crypto.subtle.exportKey('jwk', par.publicKey);
+  const firma = async f => Buffer.from(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, par.privateKey, new TextEncoder().encode('fraiche-sello|' + f))).toString('base64url');
+  const buena = await firma('F-011126-1200-ABCD');
+  const tarjeta = { sellos: [
+    { folio: 'F-011126-1200-ABCD', fecha: '2026-11-01', total: 100, firma: buena },
+    { folio: 'F-021126-1200-ABCD', fecha: '2026-11-02', total: 100, firma: buena },   // firma copiada de otro folio
+    { folio: 'F-031126-1200-ABCD', fecha: '2026-11-03', total: 100 }], pendientes: [], usados: [], canjes: 0 };
+  const { ctx, page, errors } = await abrir({ ajustes: { llaveSellos: { x: pub.x, y: pub.y } }, tarjeta });
+  await page.evaluate(() => localStorage.setItem('fr_cart', JSON.stringify([{ id: 'nuevo-60', v: 0, esencia: 'linea', aroma: '', cant: -1 }])));
+  await page.reload(); await page.waitForTimeout(500);
+  const r = await page.evaluate(() => ({ cant: tienda.cart[0] && tienda.cart[0].cant, sellos: JSON.parse(localStorage.getItem('fr_tarjeta')).sellos.map(s => s.folio) }));
+  await ctx.close();
+  assert.equal(r.cant, 1);
+  assert.deepEqual(r.sellos, ['F-011126-1200-ABCD', 'F-031126-1200-ABCD'], 'el sello con firma copiada no cuenta');
+  assert.deepEqual(errors, []);
 });
 
 await prueba('al elegir esencia neeche, el buscador de aromas muestra solo aromas neeche', async () => {

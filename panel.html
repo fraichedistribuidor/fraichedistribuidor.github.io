@@ -71,6 +71,10 @@
   .renglon label{font-size:11.5px;margin:0 0 2px;color:var(--muted)}
   .renglon .nom{min-width:0}
   .falta{border-color:#e2a516 !important;background:#fff7e0 !important}
+  .alerta{border-color:#d9493b !important}
+  .revisa{margin-bottom:8px}.revisa.mal{border-color:#d9493b;background:#fdecea;color:#7a1d14}.revisa.bien{border-color:var(--accent);background:var(--soft);color:#075e57}
+  .revisa ul{margin:6px 0 0;padding-left:18px}.revisa li{margin:3px 0}
+  .renglon small.error{display:block;color:#a3261b}
   .resumen{display:grid;gap:4px;margin:10px 0;font-variant-numeric:tabular-nums}
   .resumen div{display:flex;justify-content:space-between}
   .venta summary{flex-wrap:wrap}
@@ -461,21 +465,69 @@ function leePedido(txt) {
   const L = txt.split(/\r?\n/), items = [];
   for (let i = 0; i < L.length; i++) {
     const m = L[i].match(/^\s*\d+\.\s+(.+?)\s*$/); if (!m) continue;
-    const q = (L[i + 1] || '').match(/^\s*(\d+)\s*[×x]\s*(?:\$\s*([\d,]+(?:\.\d+)?)|precio por confirmar)/i); if (!q) continue;
+    const q = (L[i + 1] || '').match(/^\s*([-−]?\s*\d+)\s*[×x]\s*(?:\$\s*([\d,]+(?:\.\d+)?)(?:\s*=\s*([-−]?)\s*\$\s*([\d,]+(?:\.\d+)?))?|precio por confirmar)/i); if (!q) continue;
     const partes = m[1].split(' · '), nombre = partes.shift().trim(); let es = 'linea', ml = 0, aroma = ''; const det = [];
     for (const p of partes) {
       if (ESN[p.trim()]) es = ESN[p.trim()];
       else if (/^Aroma:/.test(p)) aroma = p.replace(/^Aroma:\s*/, '');
       else { const k = p.match(/^(\d+)\s*ml$/); if (k && nombre === MEDIDA) ml = +k[1]; det.push(p); }
     }
-    const r = { nombre, det: [...det, aroma].filter(Boolean).join(' · '), vp: det, es, ml, cant: +q[1], precio: q[2] ? num(q[2]) : null };
+    const cant = parseInt(q[1].replace(/[−\s]/g, c => c === '−' ? '-' : ''), 10);
+    const r = { nombre, det: [...det, aroma].filter(Boolean).join(' · '), vp: det, es, ml, cant, precio: q[2] ? num(q[2]) : null,
+      sub: q[4] ? (q[3] ? -1 : 1) * num(q[4]) : null };
+    r.cant0 = r.cant; r.precio0 = r.precio;
     r.costo = costoDe(r); items.push(r); i++;
   }
   const f = (txt.match(/\b(F-\d{6}-\d{4}(?:-[2-9A-HJKMNP-Z]{4})?)\b/) || [])[1] || '';
   const d = (txt.match(/Descuento[^\n]*?[−-]\s*\$\s*([\d,]+(?:\.\d+)?)/) || [])[1];
-  return { folio: f, cliente: ((txt.match(/^\s*Nombre:\s*(.+)$/m) || [])[1] || '').trim(), pago: ((txt.match(/^\s*Pago:\s*(Efectivo|Transferencia)/m) || [])[1] || ''),
+  const tot = txt.match(/Total:\s*([-−]?)\s*\$\s*([\d,]+(?:\.\d+)?)/);
+  return { folio: f, totalDice: tot ? (tot[1] ? -1 : 1) * num(tot[2]) : null,
+    previos: ((txt.match(/^\s*Mis compras anteriores:\s*(.+)$/m) || [])[1] || '').split(/[,\s]+/).filter(x => /^F-/.test(x)),
+    cliente: ((txt.match(/^\s*Nombre:\s*(.+)$/m) || [])[1] || '').trim(), pago: ((txt.match(/^\s*Pago:\s*(Efectivo|Transferencia)/m) || [])[1] || ''),
     desc: d ? num(d) : 0, items };
 }
+// ---- revisión del pedido contra tu tienda (por si alguien cambió el texto antes de mandártelo) ----
+// Abre tu tienda escondida en esta página y le pregunta el precio real de cada renglón.
+let marco = null;
+function tiendaReal() {
+  return new Promise(res => {
+    const lista = () => { try { const w = marco && marco.contentWindow; return w && w.tienda && w.tienda.precioReal ? w.tienda : null; } catch (e) { return null; } };
+    if (lista()) return res(lista());
+    if (!marco) { marco = document.createElement('iframe'); marco.src = 'index.html'; marco.hidden = true; marco.tabIndex = -1; marco.setAttribute('aria-hidden', 'true'); document.body.append(marco); }
+    const t0 = Date.now(); (function espera() { const t = lista(); if (t || Date.now() - t0 > 12000) return res(t); setTimeout(espera, 120); })();
+  });
+}
+async function revisaPedido(p) {
+  const mal = [], T = await tiendaReal();
+  for (const r of p.items) if (!(r.cant >= 1)) { mal.push(`${r.nombre}: la cantidad es ${r.cant}. Solo valen cantidades de 1 en adelante.`); r.cant = Math.max(1, Math.abs(r.cant) || 1); r.alerta = true; }
+  // cuentas del propio texto: renglones y total
+  for (const r of p.items) if (r.sub != null && r.precio0 != null && Math.abs(r.cant0 * r.precio0 - r.sub) > 0.01) { mal.push(`${r.nombre}: ${r.cant0} × ${pesos(r.precio0)} no da ${pesos(r.sub)}.`); r.alerta = true; }
+  const sumaDice = p.items.reduce((a, r) => a + r.cant0 * (r.precio0 || 0), 0);
+  if (p.totalDice != null && Math.abs(sumaDice - (p.desc || 0) - p.totalDice) > 0.5) mal.push(`El total no cuadra: dice ${pesos(p.totalDice)} y la suma de los productos da ${pesos(sumaDice - (p.desc || 0))}.`);
+  if (!T) return { mal, aviso: 'No pude abrir tu tienda para comparar los precios (¿sin internet?). Revísalos tú antes de guardar.' };
+  for (const r of p.items) {
+    const x = T.precioReal(r.nombre, r.vp, r.es, r.ml);
+    if (!x.existe) { mal.push(`"${r.nombre}" no existe en tu tienda.`); r.alerta = true; continue; }
+    if (!x.opcion) { mal.push(`${r.nombre}: la opción "${r.vp.join(' · ')}" no existe en tu tienda.`); r.alerta = true; continue; }
+    if (r.precio0 != null && x.precios.length && !x.precios.some(v => Math.abs(v - r.precio0) < 0.01)) {
+      mal.push(`${r.nombre}: el pedido dice ${pesos(r.precio0)} y en tu tienda cuesta ${pesos(x.precios[0])}. Ya puse el precio real.`);
+      r.precio = x.precios[0]; r.dijo = r.precio0; r.alerta = true;
+    }
+    if (x.quedan && r.cant > x.quedan) mal.push(`${r.nombre}: pide ${r.cant} y solo tienes ${x.quedan}.`);
+  }
+  // 10% de la tarjeta: que de verdad le toque, según los sellos que tú diste
+  if (p.desc) {
+    const real = p.items.reduce((a, r) => a + r.cant * (r.precio || 0), 0), debe = Math.round(real * T.DESC);
+    if (Math.abs(p.desc - debe) > 1) { mal.push(`El descuento dice ${pesos(p.desc)} y el 10% real es ${pesos(debe)}. Ya puse el real.`); p.desc = debe; }
+    const suyos = p.cliente ? sellados.filter(s => clave(s.cliente) === clave(p.cliente)) : [];
+    if (!p.cliente) mal.push('Pide el 10% de la tarjeta, pero el pedido no trae su nombre. Búscalo en “Tus clientes y sus sellos” antes de dárselo.');
+    else if (suyos.length % META !== META - 1) mal.push(`${p.cliente} pide el 10% de su 8ª compra, pero en tu panel lleva ${suyos.length % META} de ${META} sellos.`);
+    const ajenos = p.previos.filter(f => !suyos.some(s => s.folio === f));
+    if (ajenos.length) mal.push(`Estos folios no los sellaste tú para ${p.cliente || 'este cliente'}: ${ajenos.join(', ')}.`);
+  }
+  return { mal };
+}
+
 // total y reparto AGI de una venta
 function cuentas(v, pctA = F.pctA) {
   const bruto = v.items.reduce((a, r) => a + r.cant * (r.precio || 0), 0), total = Math.max(0, bruto - (v.desc || 0));
@@ -520,7 +572,10 @@ function renderEditor(aviso = '') {
   clearTimeout(editorPend);
   if (!borrador) { $('#finEditor').innerHTML = aviso; return; }
   const v = borrador, c = cuentas(v), falta = v.items.some(r => r.costo == null || r.precio == null);
-  $('#finEditor').innerHTML = `<div class="item" style="display:block">
+  const rv = v.revision;
+  $('#finEditor').innerHTML = (rv ? rv.mal.length ? `<div class="item revisa mal" style="display:block"><b>⚠️ Revisa este pedido antes de cobrar</b><ul>${rv.mal.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>`
+      : rv.aviso ? `<div class="item revisa" style="display:block"><b>${esc(rv.aviso)}</b></div>`
+      : '<div class="item revisa bien"><b>✔ Precios, cantidades, total y descuento coinciden con tu tienda.</b></div>' : '') + `<div class="item" style="display:block">
     <div class="fila"><div><label for="fvFecha">Fecha</label><input id="fvFecha" type="date" value="${esc(v.fecha)}"></div>
       <div><label for="fvCliente">Cliente</label><input id="fvCliente" value="${esc(v.cliente)}" list="clientesLista" placeholder="Nombre"></div>
       <div><label for="fvFolio">Folio</label><input id="fvFolio" value="${esc(v.folio)}" placeholder="(opcional)"></div></div>
@@ -528,8 +583,8 @@ function renderEditor(aviso = '') {
       <div class="nom">${r.manual ? `<label>Producto</label><input data-fr="${i}" data-k="nombre" value="${esc(r.nombre)}" list="finNombres" placeholder="Perfume 60 ml">
           <select data-fr="${i}" data-k="es" style="margin-top:4px">${Object.entries(ESNOM).map(([k, n]) => `<option value="${k}" ${r.es === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
           ${r.nombre === MEDIDA ? `<input data-fr="${i}" data-k="ml" type="number" min="1" value="${r.ml || ''}" placeholder="ml" style="margin-top:4px">` : ''}`
-        : `<b>${esc(r.nombre)}</b><small>${esc([r.det, ESNOM[r.es]].filter(Boolean).join(' · '))}</small>`}</div>
-      <div><label>Cant.</label><input data-fr="${i}" data-k="cant" type="number" min="1" inputmode="numeric" value="${r.cant}"></div>
+        : `<b>${esc(r.nombre)}</b><small>${esc([r.det, ESNOM[r.es]].filter(Boolean).join(' · '))}</small>${r.dijo != null ? `<small class="error">El pedido decía ${pesos(r.dijo)}</small>` : ''}`}</div>
+      <div><label>Cant.</label><input data-fr="${i}" data-k="cant" type="number" min="1" inputmode="numeric" value="${r.cant}" class="${r.alerta ? 'alerta' : ''}"></div>
       <div><label>Precio c/u</label><input data-fr="${i}" data-k="precio" type="number" min="0" step="0.5" inputmode="decimal" value="${r.precio ?? ''}" class="${r.precio == null ? 'falta' : ''}" placeholder="$"></div>
       <div><label>Costo c/u</label><input data-fr="${i}" data-k="costo" type="number" min="0" step="0.5" inputmode="decimal" value="${r.costo ?? ''}" class="${r.costo == null ? 'falta' : ''}" placeholder="¿cuánto?"></div>
       <button class="quita" data-fr-quita="${i}" aria-label="Quitar">×</button></div>`).join('')}
@@ -544,10 +599,12 @@ function renderEditor(aviso = '') {
     <p class="fila"><button class="pri" id="fvGuardar" ${falta || !v.items.length ? 'disabled' : ''}>Guardar venta</button><button id="fvCancelar">Cancelar</button></p></div>`;
 }
 function nuevoRenglon() { return { manual: true, nombre: '', det: '', es: 'linea', ml: 0, cant: 1, precio: null, costo: null }; }
-$('#finLeer').addEventListener('click', () => {
+$('#finLeer').addEventListener('click', async () => {
   const p = leePedido($('#finPega').value);
   if (!p.items.length) { borrador = null; renderEditor('<p class="error">No encontré productos. Copia el pedido completo, tal como te llegó por WhatsApp.</p>'); return; }
-  borrador = { fecha: hoy(), ...p }; renderEditor();
+  $('#finLeer').disabled = true; $('#finEditor').innerHTML = '<p class="nota">Revisando el pedido contra tu tienda…</p>';
+  const rev = await revisaPedido(p); $('#finLeer').disabled = false;
+  borrador = { fecha: hoy(), ...p, revision: rev }; renderEditor();
 });
 $('#finManual').addEventListener('click', () => { borrador = { fecha: hoy(), folio: '', cliente: '', pago: '', desc: 0, items: [nuevoRenglon()] }; renderEditor(); });
 // lo que escribes en la venta: si cambias un costo, se guarda en tu lista de costos
@@ -577,7 +634,7 @@ document.addEventListener('click', e => {
     if (v.folio && F.ventas.some(x => x.folio === v.folio) && !confirm(`Ya registraste una venta con el folio ${v.folio}. ¿Guardarla otra vez?`)) return;
     const c = cuentas(v);
     const venta = { id: Date.now().toString(36), fecha: v.fecha, folio: v.folio, cliente: v.cliente, pago: v.pago, desc: v.desc || 0, pctA: F.pctA,
-      items: v.items.map(({ manual, ...r }) => r), total: c.total, I: c.I, A: c.A, G: c.G };
+      items: v.items.map(({ manual, alerta, dijo, cant0, precio0, sub, ...r }) => r), total: c.total, I: c.I, A: c.A, G: c.G };
     F.ventas = [venta, ...F.ventas].sort((a, b) => b.fecha.localeCompare(a.fecha)); guardaFin();
     borrador = null; $('#finPega').value = ''; finMes = mesDe(venta.fecha); renderFin();
     renderEditor(`<div class="item" style="display:block"><b class="ok">✔ Venta guardada: ${pesos(venta.total)}</b><br><small>Inversión ${pesos(venta.I)} · Ahorro ${pesos(venta.A)} · Ganancia ${pesos(venta.G)}</small>
@@ -637,7 +694,7 @@ $('#finCsv').addEventListener('click', () => {
   bajaArchivo(`ventas-${finMes}.csv`, '﻿' + filas.join('\n'), 'text/csv');
 });
 renderFin();
-window.panel = { archivo, leePedido, cuentas, get F() { return F; }, get A() { return A; }, get sellados() { return sellados; }, get llave() { return llave; } };   // usado por las pruebas
+window.panel = { archivo, leePedido, cuentas, revisaPedido, get F() { return F; }, get A() { return A; }, get sellados() { return sellados; }, get llave() { return llave; } };   // usado por las pruebas
 </script>
 </body>
 </html>
